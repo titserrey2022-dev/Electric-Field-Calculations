@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Electric Field Lab - Fixed Mobile</title>
+
+<style>
+body{
+    margin:0;
+    font-family:Arial;
+    background:#e0f2fe;
+}
+
+#container{
+    display:flex;
+    flex-direction:column;
+    height:100vh;
+}
+
+#panel{
+    background:#1e40af;
+    color:white;
+    padding:10px;
+}
+
+button{
+    width:100%;
+    padding:10px;
+    margin:5px 0;
+    border:none;
+    border-radius:6px;
+}
+
+canvas{
+    flex:1;
+    background:white;
+    touch-action:none;
+}
+</style>
+</head>
+
+<body>
+
+<div id="container">
+
+<div id="panel">
+<h3>Electric Field Lab</h3>
+
+<button onclick="addCharge(5)">Add + Charge</button>
+<button onclick="addCharge(-5)">Add − Charge</button>
+<button onclick="deleteCharge()">Delete Selected</button>
+<button onclick="clearAll()">Clear All</button>
+
+<label>Charge Strength</label>
+<input type="range" min="-10" max="10" value="5" id="slider">
+
+<label>Unit</label>
+<select id="unit">
+<option value="px">px</option>
+<option value="cm">cm</option>
+<option value="m">m</option>
+</select>
+
+<p id="info">E = 0 N/C<br>r = 0</p>
+</div>
+
+<canvas id="canvas"></canvas>
+
+</div>
+
+<script>
+const canvas=document.getElementById("canvas");
+const ctx=canvas.getContext("2d");
+
+function resize(){
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight * 0.6; // FIXED
+}
+resize();
+window.onresize=resize;
+
+let charges=[];
+let selected=null;
+let dragging=false;
+let testPoint={x:150,y:150};
+
+const k=8000;
+
+/* ADD */
+function addCharge(q){
+    charges.push({
+        x:canvas.width/2,
+        y:canvas.height/2,
+        q:q,
+        r:20
+    });
+}
+
+/* DELETE */
+function deleteCharge(){
+    if(selected){
+        charges = charges.filter(c=>c!==selected);
+        selected=null;
+    }
+}
+
+function clearAll(){
+    charges=[];
+    selected=null;
+}
+
+/* TOUCH + MOUSE */
+function getPos(e){
+    if(e.touches){
+        return {x:e.touches[0].clientX,y:e.touches[0].clientY};
+    }
+    return {x:e.clientX,y:e.clientY};
+}
+
+canvas.addEventListener("mousedown",start);
+canvas.addEventListener("touchstart",start);
+
+function start(e){
+    let pos=getPos(e);
+    let rect=canvas.getBoundingClientRect();
+    let x=pos.x-rect.left;
+    let y=pos.y-rect.top;
+
+    dragging=false;
+    selected=null;
+
+    for(let c of charges){
+        if(Math.hypot(x-c.x,y-c.y)<c.r){
+            selected=c;
+            dragging=true;
+            return;
+        }
+    }
+
+    testPoint={x,y};
+}
+
+canvas.addEventListener("mousemove",move);
+canvas.addEventListener("touchmove",move);
+
+function move(e){
+    if(!dragging || !selected) return;
+
+    let pos=getPos(e);
+    let rect=canvas.getBoundingClientRect();
+
+    selected.x=pos.x-rect.left;
+    selected.y=pos.y-rect.top;
+}
+
+canvas.addEventListener("mouseup",()=>dragging=false);
+canvas.addEventListener("touchend",()=>dragging=false);
+
+/* SLIDER */
+document.getElementById("slider").oninput=e=>{
+    if(selected){
+        selected.q=parseFloat(e.target.value);
+    }
+};
+
+/* FIELD */
+function fieldAt(x,y){
+    let Ex=0,Ey=0;
+
+    for(let c of charges){
+        let dx=x-c.x;
+        let dy=y-c.y;
+        let r=Math.hypot(dx,dy);
+        if(r<10) continue;
+
+        let E=k*c.q/(r*r);
+        Ex += E*(dx/r);
+        Ey += E*(dy/r);
+    }
+
+    return {Ex,Ey,mag:Math.hypot(Ex,Ey)};
+}
+
+/* DRAW */
+function draw(){
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+
+    // Draw charges
+    for(let c of charges){
+        ctx.beginPath();
+        ctx.arc(c.x,c.y,c.r,0,Math.PI*2);
+        ctx.fillStyle = c.q>0?"red":"blue";
+        ctx.fill();
+
+        if(c===selected){
+            ctx.strokeStyle="black";
+            ctx.lineWidth=3;
+            ctx.stroke();
+        }
+
+        ctx.fillStyle="white";
+        ctx.textAlign="center";
+        ctx.textBaseline="middle";
+        ctx.fillText(c.q>0?"+":"−",c.x,c.y);
+    }
+
+    // Test point
+    ctx.beginPath();
+    ctx.arc(testPoint.x,testPoint.y,6,0,Math.PI*2);
+    ctx.fillStyle="green";
+    ctx.fill();
+
+    let f=fieldAt(testPoint.x,testPoint.y);
+
+    // Arrow
+    ctx.beginPath();
+    ctx.moveTo(testPoint.x,testPoint.y);
+    ctx.lineTo(testPoint.x + f.Ex*0.05, testPoint.y + f.Ey*0.05);
+    ctx.stroke();
+
+    // Distance
+    let rVal=0;
+    if(charges.length>0){
+        let dx=testPoint.x-charges[0].x;
+        let dy=testPoint.y-charges[0].y;
+        rVal=Math.hypot(dx,dy);
+    }
+
+    let unit=document.getElementById("unit").value;
+
+    if(unit==="cm") rVal=(rVal/10).toFixed(2);
+    else if(unit==="m") rVal=(rVal/100).toFixed(2);
+    else rVal=rVal.toFixed(2);
+
+    document.getElementById("info").innerHTML =
+        "E = "+f.mag.toFixed(2)+" N/C<br>r = "+rVal+" "+unit;
+
+    requestAnimationFrame(draw);
+}
+
+draw();
+</script>
+
+</body>
+</html>
